@@ -13,9 +13,14 @@ L.Marker.prototype.options.icon = iconoPin;
 // En desarrollo, el backend se ejecuta en el puerto 3000.
 // Para desplegar en otro servidor, configura VITE_API_URL.
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/$/, '');
+// Iteración IHC (versión 2): si VITE_MODO_DEMO=true, no se llama al backend y se muestra un folio de ejemplo.
+const MODO_DEMO = import.meta.env.VITE_MODO_DEMO === 'true';
 const MAX_FOTO = 10 * 1024 * 1024;
 const TIPOS_FOTO = ['image/jpeg', 'image/png', 'image/webp'];
 const coordenadaClave = ({ latitud, longitud }) => `${latitud},${longitud}`;
+
+// M2: marca visual de campo obligatorio.
+const Obligatorio = () => <span style={{ color: '#B42318' }} aria-hidden="true"> *</span>;
 
 function LocationMarker({ coords, onChange }) {
   useMapEvents({ click(e) { onChange({ latitud: e.latlng.lat, longitud: e.latlng.lng }); } });
@@ -71,6 +76,7 @@ export default function ReporteBacheScreen() {
     infraestructuraCritica: '',
     descripcion: '',
   });
+  const [intentoEnvio, setIntentoEnvio] = useState(false);
   const [estadoEnvio, setEstadoEnvio] = useState('IDLE');
   const [reporteResultado, setReporteResultado] = useState(null);
   const [errorMensaje, setErrorMensaje] = useState('');
@@ -162,15 +168,22 @@ export default function ReporteBacheScreen() {
     setErrorUbicacion('');
     setResolviendoUbicacion(true);
     try {
-      const respuesta = await fetch(`${API_URL}/api/v1/ubicaciones/resolver`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...coordsConsulta, metodo_ubicacion: metodoUbicacion, precision_ubicacion_m: precisionGps }),
-      });
-      const resultado = await respuesta.json().catch(() => ({}));
-      if (numeroSolicitud !== solicitudUbicacion.current ||
-          coordenadaClave(coordsActuales.current) !== claveConsulta) return;
-      if (!respuesta.ok) throw new Error(mensajeError(resultado, respuesta));
+      let resultado;
+      if (MODO_DEMO) {
+        resultado = { data: { calle_detectada: 'Calle de ejemplo', comuna_detectada: 'Comuna de ejemplo', municipalidad: { id: 'demo' } } };
+        if (numeroSolicitud !== solicitudUbicacion.current ||
+            coordenadaClave(coordsActuales.current) !== claveConsulta) return;
+      } else {
+        const respuesta = await fetch(`${API_URL}/api/v1/ubicaciones/resolver`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...coordsConsulta, metodo_ubicacion: metodoUbicacion, precision_ubicacion_m: precisionGps }),
+        });
+        resultado = await respuesta.json().catch(() => ({}));
+        if (numeroSolicitud !== solicitudUbicacion.current ||
+            coordenadaClave(coordsActuales.current) !== claveConsulta) return;
+        if (!respuesta.ok) throw new Error(mensajeError(resultado, respuesta));
+      }
       if (!resultado?.data?.comuna_detectada || !resultado?.data?.municipalidad?.id) {
         throw new Error('El servidor no pudo confirmar la comuna y su cobertura.');
       }
@@ -191,6 +204,7 @@ export default function ReporteBacheScreen() {
   const handleSubmit = async (evento) => {
     evento.preventDefault();
     if (estadoEnvio === 'ENVIANDO') return;
+    setIntentoEnvio(true);
     setErrorMensaje('');
     if (!foto || !coords || !formData.gravedadCiudadano || !formData.concurrenciaVial || !formData.infraestructuraCritica) {
       setErrorMensaje('Agrega una fotografía, selecciona la ubicación y responde todas las preguntas obligatorias.');
@@ -216,6 +230,11 @@ export default function ReporteBacheScreen() {
     // Los campos adicionales del terreno requieren acuerdo con el contrato del backend.
     setEstadoEnvio('ENVIANDO');
     try {
+      if (MODO_DEMO) {
+        setReporteResultado({ folio: 'BA-DEMO-000001', gravedad: formData.gravedadCiudadano });
+        setEstadoEnvio('EXITOSO');
+        return;
+      }
       const respuesta = await fetch(`${API_URL}/api/v1/reportes`, { method: 'POST', body: datos });
       const resultado = await respuesta.json().catch(() => ({}));
       if (!respuesta.ok) throw new Error(mensajeError(resultado, respuesta));
@@ -270,7 +289,7 @@ export default function ReporteBacheScreen() {
           </div>
           <div className="grid gap-4 border-t border-blue-100 bg-slate-50 px-6 py-6 lg:grid-cols-3 lg:px-12">
             <div className="rounded-xl bg-white p-4"><p className="font-bold text-blue-900">1 · Toma una foto</p><p className="mt-1 text-sm text-slate-600">Registra claramente el daño del pavimento.</p></div>
-            <div className="rounded-xl bg-white p-4"><p className="font-bold text-blue-900">2 · Confirma la ubicación</p><p className="mt-1 text-sm text-slate-600">Verifica o ajusta el pin en el mapa.</p></div>
+            <div className="rounded-xl bg-white p-4"><p className="font-bold text-blue-900">2 · Confirma la ubicación</p><p className="mt-1 text-sm text-slate-600">Verifica o ajusta el marcador en el mapa.</p></div>
             <div className="rounded-xl bg-white p-4"><p className="font-bold text-blue-900">3 · Envía el reporte</p><p className="mt-1 text-sm text-slate-600">Completa los datos y recibe un folio.</p></div>
           </div>
         </main>
@@ -278,42 +297,59 @@ export default function ReporteBacheScreen() {
     );
   }
 
+  // M2: campos faltantes, solo visibles después del primer intento de envío.
+  const faltaFoto = intentoEnvio && !foto;
+  const faltaUbicacion = intentoEnvio && !coords;
+  const faltaConfirmar = intentoEnvio && !!coords && !ubicacionConfirmada;
+  const faltaGravedad = intentoEnvio && !formData.gravedadCiudadano;
+  const faltaConcurrencia = intentoEnvio && !formData.concurrenciaVial;
+  const faltaInfra = intentoEnvio && !formData.infraestructuraCritica;
+  const invalido = (falta) => (falta ? styles.campoInvalido : {});
+
   return (
     <div style={styles.contenedorMovil}>
+      {/* M3: placeholder con contraste mínimo 4,5:1 (WCAG 2.2, criterio 1.4.3) */}
+      <style>{'textarea::placeholder { color: #595959; opacity: 1; }'}</style>
       <header style={styles.header}>
         <h1 style={{ margin: 0, fontSize: 20, color: '#fff' }}>Bache 0</h1>
         <span style={{ color: '#FBCB05', fontSize: 13, fontWeight: 'bold' }}>Módulo Ciudadano</span>
       </header>
       {estadoEnvio === 'EXITOSO' ? (
-        <div style={styles.seccion}>
-          <h2 style={{ color: '#0033A0' }}>Solicitud recibida por el servidor</h2>
-          <p>Folio: <strong>{reporteResultado.folio}</strong></p>
+        <div style={styles.confirmacion} role="status">
+          <h2 style={{ color: '#146C43', marginTop: 0 }}>✓ ¡Tu reporte fue enviado!</h2>
+          <p>Tu reporte quedó registrado. Guarda este número de folio:</p>
+          <p style={{ fontSize: 22, margin: '4px 0 12px' }}><strong>{reporteResultado.folio}</strong></p>
           <p>Gravedad declarada: {reporteResultado.gravedad}</p>
-          <p>El servidor respondió correctamente. El reporte fue registrado por el servidor.</p>
+          {MODO_DEMO && <p style={styles.aviso}>Modo demostración: no se envió información real.</p>}
           <button type="button" style={styles.btnSecundario} onClick={() => window.location.reload()}>Realizar otro reporte</button>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} style={styles.formulario}>
+        <form onSubmit={handleSubmit} noValidate style={styles.formulario}>
+          {MODO_DEMO && <p style={styles.aviso}>Modo demostración: este formulario no envía información real.</p>}
+          <p style={styles.leyenda}><span style={{ color: '#B42318' }}>*</span> Campo obligatorio</p>
           <section style={styles.seccion}>
-            <label htmlFor="cameraInput" style={styles.label}>1. Fotografía del bache</label>
+            <label htmlFor="cameraInput" style={styles.label}>1. Fotografía del bache<Obligatorio /></label>
             <input type="file" id="cameraInput" accept="image/jpeg,image/png,image/webp" capture="environment" onChange={handleFotoChange} style={{ display: 'none' }} />
             <label htmlFor="cameraInput" style={styles.btnCamara}>📷 {foto ? 'Cambiar fotografía' : 'Tomar fotografía'}</label>
             {preview && <div style={{ marginTop: 10 }}><img src={preview} alt="Vista previa de la fotografía" style={styles.preview} /><p style={{ fontSize: 12, color: '#198754' }}>✓ Fotografía seleccionada</p></div>}
+            {faltaFoto && <p role="alert" style={styles.errorCampo}>Falta la fotografía del bache.</p>}
           </section>
 
           <section style={styles.seccion}>
-            <span style={styles.label}>2. Ubicación del bache (mueve el pin)</span>
+            <span style={styles.label}>2. Ubicación del bache<Obligatorio /></span>
+            <p style={styles.ayuda}>Toca el mapa o arrastra el marcador hasta el lugar exacto del bache. Por ahora se aceptan las comunas de El Bosque, Estación Central y La Pintana.</p>
             {cargandoGps && <p role="status">Obteniendo ubicación GPS...</p>}
             {errorGps && <p style={styles.aviso}>{errorGps}</p>}
             <div style={{ height: 'clamp(340px, 48vh, 380px)', width: '100%', borderRadius: 6, overflow: 'hidden', border: '1px solid #ccc' }}>
               {
-                <MapContainer center={coords ? [coords.latitud, coords.longitud] : [-33.4489, -70.6693]} zoom={coords ? 16 : 11} style={{ height: '100%', width: '100%' }}>
+                <MapContainer center={coords ? [coords.latitud, coords.longitud] : [-33.53, -70.665]} zoom={coords ? 16 : 12} style={{ height: '100%', width: '100%' }}>
                   <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" />
                   <CentrarMapa coords={coords} />
                   <LocationMarker coords={coords} onChange={cambiarCoordenadas} />
                 </MapContainer>
               }
             </div>
+            {faltaUbicacion && <p role="alert" style={styles.errorCampo}>Falta señalar la ubicación en el mapa.</p>}
             {coords && <p style={{ fontSize: 12, color: '#555' }}>📍 Lat: {coords.latitud.toFixed(5)}, Lng: {coords.longitud.toFixed(5)}</p>}
             {coords && (
               <div style={{ marginTop: 12 }}>
@@ -322,23 +358,26 @@ export default function ReporteBacheScreen() {
                 </button>
                 {ubicacionResuelta && ubicacionConfirmada && <p style={{ color: '#198754', fontSize: 13 }}>Calle: <strong>{ubicacionResuelta.calle_detectada || "No identificada"}</strong><br />Comuna: <strong>{ubicacionResuelta.comuna_detectada}</strong></p>}
                 {errorUbicacion && <p role="alert" style={styles.error}>{errorUbicacion}</p>}
-                {!ubicacionConfirmada && !resolviendoUbicacion && <p style={styles.aviso}>Revisa el pin y verifica la calle y comuna antes de enviar el reporte.</p>}
+                {!ubicacionConfirmada && !resolviendoUbicacion && <p style={styles.aviso}>Revisa la posición del marcador y verifica la calle y comuna antes de enviar el reporte.</p>}
+                {faltaConfirmar && <p role="alert" style={styles.errorCampo}>Falta verificar y confirmar la ubicación.</p>}
               </div>
             )}
           </section>
 
           <section style={styles.seccion}>
             <span style={styles.label}>3. Información del terreno</span>
-            <label htmlFor="gravedad" style={styles.sublabel}>Gravedad percibida:</label>
-            <select id="gravedad" value={formData.gravedadCiudadano} onChange={(e) => setFormData({ ...formData, gravedadCiudadano: e.target.value })} style={styles.select} required>
+            <label htmlFor="gravedad" style={styles.sublabel}>Gravedad percibida:<Obligatorio /></label>
+            <select id="gravedad" value={formData.gravedadCiudadano} onChange={(e) => setFormData({ ...formData, gravedadCiudadano: e.target.value })} style={{ ...styles.select, ...invalido(faltaGravedad) }} aria-required="true" required>
               <option value="">-- Selecciona gravedad --</option><option value="baja">Baja</option><option value="media">Media</option><option value="alta">Alta</option>
             </select>
-            <label htmlFor="concurrencia" style={styles.sublabel}>¿Es muy concurrida la calle?</label>
-            <select id="concurrencia" value={formData.concurrenciaVial} onChange={(e) => setFormData({ ...formData, concurrenciaVial: e.target.value })} style={styles.select} required>
+            {faltaGravedad && <p role="alert" style={styles.errorCampo}>Falta seleccionar la gravedad.</p>}
+            <label htmlFor="concurrencia" style={styles.sublabel}>¿Es muy concurrida la calle?<Obligatorio /></label>
+            <select id="concurrencia" value={formData.concurrenciaVial} onChange={(e) => setFormData({ ...formData, concurrenciaVial: e.target.value })} style={{ ...styles.select, ...invalido(faltaConcurrencia) }} aria-required="true" required>
               <option value="">-- Selecciona concurrencia --</option><option value="baja">Baja</option><option value="media">Media</option><option value="alta">Alta</option><option value="muy_alta">Muy Alta</option>
             </select>
-            <label htmlFor="infraestructura" style={styles.sublabel}>Proximidad a infraestructura crítica:</label>
-            <select id="infraestructura" value={formData.infraestructuraCritica} onChange={(e) => setFormData({ ...formData, infraestructuraCritica: e.target.value })} style={styles.select} required>
+            {faltaConcurrencia && <p role="alert" style={styles.errorCampo}>Falta seleccionar la concurrencia.</p>}
+            <label htmlFor="infraestructura" style={styles.sublabel}>Proximidad a infraestructura crítica:<Obligatorio /></label>
+            <select id="infraestructura" value={formData.infraestructuraCritica} onChange={(e) => setFormData({ ...formData, infraestructuraCritica: e.target.value })} style={{ ...styles.select, ...invalido(faltaInfra) }} aria-required="true" required>
               <option value="">-- Selecciona opción --</option>
               <option value="ninguna">Sin infraestructura crítica cercana</option>
               <option value="colegio">Cercano a colegio</option>
@@ -346,7 +385,8 @@ export default function ReporteBacheScreen() {
               <option value="estacion_terminal">Cercano a estación/terminal</option>
               <option value="otra">Cercano a otra infraestructura relevante</option>
             </select>
-            <label htmlFor="descripcion" style={styles.sublabel}>Observación / Descripción:</label>
+            {faltaInfra && <p role="alert" style={styles.errorCampo}>Falta seleccionar la proximidad a infraestructura.</p>}
+            <label htmlFor="descripcion" style={styles.sublabel}>Observación / Descripción (opcional):</label>
             <textarea id="descripcion" maxLength={2000} rows={3} placeholder="Ej: Bache profundo en calzada principal..." value={formData.descripcion} onChange={(e) => setFormData({ ...formData, descripcion: e.target.value })} style={styles.textarea} />
           </section>
           {errorMensaje && <p role="alert" style={styles.error}>{errorMensaje}</p>}
@@ -375,5 +415,10 @@ const styles = {
   btnGuardar: { color: '#fff', padding: 15, borderRadius: 8, border: 'none', fontSize: 16, fontWeight: 'bold', cursor: 'pointer', marginTop: 10 },
   btnSecundario: { backgroundColor: '#FBCB05', border: 'none', padding: '12px 20px', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' },
   aviso: { color: '#B45309', fontSize: 13 },
+  ayuda: { color: '#333', fontSize: 13, margin: '0 0 10px' },
+  leyenda: { color: '#333', fontSize: 13, margin: 0 },
+  errorCampo: { color: '#B42318', fontSize: 13, fontWeight: 'bold', margin: '6px 0 0' },
+  campoInvalido: { border: '2px solid #B42318' },
+  confirmacion: { backgroundColor: '#E8F5EC', padding: 15, borderRadius: 8, border: '2px solid #198754' },
   error: { color: '#B42318', fontSize: 13, fontWeight: 'bold' },
 };
