@@ -254,8 +254,18 @@ node --env-file=.env -e "console.log({puerto:process.env.PORT,base:process.env.P
 
 5. Ejecutar `npm run seed:photos`, `npm run smoke:db` y `npm test`; después `npm start`. Abrir `http://localhost:3100/health` y comprobar `status: ok`. Verificar en PostgreSQL `SELECT current_database();` antes de hacer operaciones de escritura.
 6. En Postman, importar `backend/postman/Bache0_Hito2_Demo_CRUD.postman_collection.json` y configurar sus variables de colección `baseUrl=http://localhost:3100/api/v1`, `superadmin_email`, `superadmin_password` y `municipalidad_id=1`. Ejecutar en secuencia la solicitud 0, las 1.1–1.5 y las 2.1–2.6. En la 2.1, adjuntar manualmente `backend/fixtures/seed-photos/demo-report-001.png` como `foto`. Los códigos 204 y 404 finales son intencionales.
-7. Para el frontend de esta misma copia, arrancar Vite desde la raíz con `VITE_API_URL=http://localhost:3100` (**sin `/api/v1`**) y configurar `CORS_ORIGINS` del backend para incluir el origen real que Vite indique (por ejemplo, `http://localhost:5173`; si utiliza 5174, incluir 5174 también y reiniciar el servidor). Los frontend publicados requieren una API HTTPS accesible y no pueden usar `localhost:3100` de otro computador.
+7. 
+8. Para el frontend de esta misma copia, arrancar Vite desde la raíz con `VITE_API_URL=http://localhost:3100` (**sin `/api/v1`**) y configurar `CORS_ORIGINS` del backend para incluir el origen real que Vite indique (por ejemplo, `http://localhost:5173`; si utiliza 5174, incluir 5174 también y reiniciar el servidor). Los frontend publicados requieren una API HTTPS accesible y no pueden usar `localhost:3100` de otro computador.
 
 **Diagnóstico rápido:** `Cannot find module` → ejecutar `npm ci` en la carpeta correspondiente; error PostgreSQL `password authentication failed` → comprobar credenciales de **ese usuario** sin cambiarlas; `PGPASSWORD no definido` → no dejar en blanco la plantilla; error por `JWT_SECRET` → crear un secreto largo **solo en el `.env` privado**; `SEED_SUPERADMIN_EMAIL` inválido → usar una dirección con formato de correo; `relation usuarios does not exist` → revisar base y orden de importación SQL; warning `MODULE_TYPELESS_PACKAGE_JSON` o aviso de optimización de TensorFlow.js → advertencias, no equivalen a falla de inicio.
 
 **Colecciones distintas:** el Hito 2 tiene 12 solicitudes de demostración CRUD; la colección `Bache0_Hito3_Final` tiene 73 solicitudes de integración, roles, seguridad, fotografías y visión, algunas manuales. Una no sustituye a la otra. Los datos generados por las solicitudes se deben crear únicamente en una base de evaluación.
+
+## Iteración Fase 3 – Interacción Humano Computador (Versión 2)
+Esta copia incluye las mejoras de usabilidad aplicadas al módulo ciudadano (`src/pages/ReporteBacheScreen.jsx`) a partir de la evaluación heurística y la prueba con usuarios:
+- **M1:** Reemplazo del término «pin» por «marcador», instrucción con comunas habilitadas y acercamiento inicial del mapa.
+- **M2:** Indicación de campos obligatorios (`*`), etiqueta `(opcional)` y avisos de error junto a cada campo.
+- **M3:** Aumento de contraste en el texto de ayuda (`#595959`, WCAG 2.2 criterio 1.4.3).
+- **M4:** Pantalla de confirmación en verde, en lenguaje cotidiano y con folio destacado.
+
+Prototipo desplegado en modo demostración (`VITE_MODO_DEMO=true`): https://bache0-ihc-v2.vercel.app/reporte
